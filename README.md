@@ -1,95 +1,133 @@
 # Furniture inquiry agent
 
-n8n workflows that read customer inquiries, ask for the data that is missing, and leave the final word to a person.
+An n8n project for custom furniture workshops. It reads the messages that come in from ads, asks the customer for the measurements and delivery area when they are missing, and writes again if there is no answer. Someone on the team approves every message before it goes out.
 
-## The problem
+![Approval page with the customer's message, the drafted reply and the approve and discard buttons](docs/approval.png)
 
-A custom furniture workshop pays for ads, and the ads bring messages like "hola, cuánto sale un placard?". Nobody can quote that. Someone has to answer, ask for measurements, ask for the delivery area, and remember to write again when the customer goes quiet. When that person is busy in the workshop, the lead is lost, and so is the money spent to get it.
+*The page where the team approves a reply. The workshop and the customer are made up.*
 
-This project handles that first exchange. Its goal is to turn a vague message into an inquiry that is ready to quote.
+## The business problem
 
-**Status:** working demo with a made-up workshop and made-up messages. It is not running in a business yet, so there are no conversion results to show. The workflows pass their end-to-end test in a real n8n. The model evals are written but have not been run yet, so there is no accuracy figure either.
+A workshop pays for ads and gets messages like "Hola, cuánto sale un placard?" ("Hi, how much is a wardrobe?"). There is no way to quote that. Someone has to ask for the size and the delivery area, wait, and remember to write again two days later.
 
-## How it works
+That work usually falls on the same person who measures, builds and installs. Replies go out late, nobody follows up, and an inquiry that cost money goes cold.
 
-```mermaid
-flowchart LR
-  A[Form or WhatsApp] --> B[Check and store]
-  B --> C[Claude extracts facts]
-  C --> D{Rules in code}
-  D -->|Data missing| E[Draft with questions]
-  D -->|Complete| F[Draft: quote on its way]
-  D -->|Complaint, order, doubt| P[Person]
-  E --> G[Person edits and approves]
-  F --> G
-  G --> H[Customer]
-  H -->|No answer in 48 h| I[Follow-up draft]
-  I --> G
-```
+## What changes for the business
 
-| Workflow | What it does |
-| --- | --- |
-| `1-intake` | Receives the message, stores it, reads it with Claude and applies the rules |
-| `2-approval` | A small page where a person edits, approves or discards each draft |
-| `3-follow-up` | Drafts up to two follow-ups, and hands over any inquiry that got stuck |
+| | By hand | With this project |
+| --- | --- | --- |
+| First reply | When someone has a free moment | A draft is ready to approve shortly after the message arrives |
+| Missing measurements or area | Each person asks in their own way, or forgets | The same questions every time, two at most |
+| Customer goes quiet | Depends on someone's memory | A follow-up is drafted after 48 hours, twice at most |
+| Complaints | Mixed in with new inquiries | Sent straight to a person, with no automatic reply |
+| Knowing what happened | Scrolling through chats | Every inquiry has a status and a history in the database |
 
-## Decisions
+This is a working demo. No workshop uses it yet, so I have no sales results to show. In a real one I would compare these numbers before and after:
 
-**The model reads, the code decides.** Claude turns a message into fields: product, measurements, area, intent. It never writes to the customer. What to ask, when to stop and who takes over are plain JavaScript rules in [`src/decide.js`](src/decide.js), each with a test. A prompt can be talked into promising a price. This code has no way to do it.
+- time from the customer's message to the first reply
+- share of inquiries that end up with everything needed to quote
+- share of quiet customers who answer a follow-up
+- ad spend per inquiry that is ready to quote
 
-**Every measurement needs proof.** The model must also return the exact words it took the measurements and the area from. If the customer never wrote those words, the code drops the value and asks. A wrong measurement in furniture is expensive, and one extra question is not.
+## An example
 
-**Failure means a person, never silence.** If the API is down, the model declines or the output is unusable, the team gets the inquiry. If n8n itself stops halfway, the follow-up workflow finds the inquiry and hands it over.
+1. Ana writes: "Hola, cuánto sale un placard?"
+2. Claude picks out the facts: she wants a quote for a wardrobe, and gave no size or area.
+3. The rules see that two things are missing and draft the reply in the screenshot above.
+4. Someone reads it, changes it if needed, and approves it.
+5. Ana answers: "Es de 2,40 x 2,60 para Olivos".
+6. The inquiry now has everything, so the next draft tells her the quote is on its way. Once it is sent, the inquiry is marked as ready to quote.
 
-**Nothing is sent twice.** Repeated deliveries are stored once. A double click on "approve" sends one message. A delivery that times out is not retried, because the customer may already have it, so a person checks.
+If Ana doesn't answer in step 5, a follow-up is drafted after 48 hours.
 
-**Messages can arrive while the model is reading.** People write three short messages in a row. Each reading remembers the last message it saw, and an outdated one is discarded.
+## The workflows
 
-**One source for the logic.** The code inside the n8n nodes is generated from `src/` with `npm run build`, so the tests cover what really runs.
+**1. Intake.** Checks and saves the message, sends it to Claude, applies the rules and tells the team.
+
+![Intake workflow in n8n](docs/1-intake.png)
+
+**2. Approval.** Shows the draft to the team and sends it once it is approved.
+
+![Approval workflow in n8n](docs/2-approval.png)
+
+**3. Follow-up.** Runs every hour during working hours. It looks for customers who went quiet, and for inquiries that got stuck because something failed.
+
+![Follow-up workflow in n8n](docs/3-follow-up.png)
+
+## Why I built it this way
+
+### Claude doesn't write to customers
+
+It only fills in fields: product, measurements, area and type of message. What to answer is decided by JavaScript in [`src/decide.js`](src/decide.js), using fixed texts. Whatever a customer writes, the drafts have no text that states a price.
+
+### Measurements have to appear in the message
+
+A wrong measurement can end in a piece of furniture that doesn't fit. Claude has to copy the exact words where it found the size. If those words aren't in the conversation, the size is thrown away and the customer gets asked.
+
+### Someone always finds out when it fails
+
+If the Claude API is down or returns something unusable, the inquiry goes to the team. If n8n stops halfway through, the follow-up workflow finds that inquiry later and reports it.
+
+### Customers don't get the same message twice
+
+A message that arrives twice is saved once, and a double click on "approve" sends one reply. If sending times out, it isn't retried, because the customer may already have it. The team is asked to check.
+
+### People send several messages in a row
+
+If a second message arrives while the first is still being read, the older result is dropped and the newer one uses the whole conversation.
+
+### The code in n8n is the code that gets tested
+
+The logic lives in `src/`. `npm run build` puts it inside the n8n nodes, so I don't edit it in two places.
+
+## What has been tested
+
+| Test | What it covers | Result |
+| --- | --- | --- |
+| `npm test` | The rules | 16 of 16 pass |
+| `scripts/e2e.mjs` | The three workflows in a real n8n with PostgreSQL: repeated messages, double clicks, API failures, failed deliveries, follow-ups | 15 of 15 pass |
+| `npm run eval` | How well Claude reads 24 sample messages, with typos, mixed units and attempts to trick it | Not run yet |
+
+The end-to-end test uses fixed answers in place of Claude, so it says nothing about how well the model reads. The third test is for that. It calls the paid API.
+
+## What it doesn't do yet
+
+- Connect to WhatsApp by itself. It receives and sends plain JSON, so it needs a WhatsApp provider in between.
+- Read photos or voice notes.
+- Answer questions about materials. Whoever approves the draft has to add that.
+- Record who approved each message. The team shares one login.
 
 ## Run it
 
 You need Docker, Node 22 or later, and a Claude API key.
 
-1. Copy `.env.example` to `.env`, fill in both values, and run `docker compose up -d`.
+1. Copy `.env.example` to `.env`, fill in both values and run `docker compose up -d`.
 2. Open http://localhost:5678 and create your n8n user.
-3. Import the workflows: `docker compose exec n8n n8n import:workflow --separate --input=/workflows`
-4. In n8n, create these credentials and select them in the nodes that ask for them:
+3. Import the workflows:
 
-| Credential | Type | Value |
-| --- | --- | --- |
-| Inquiry webhook secret | Header Auth | `x-webhook-secret` and a secret of your own |
-| Claude API key | Header Auth | `x-api-key` and your key |
-| Channel gateway token | Header Auth | The header your WhatsApp or email gateway expects |
-| Approval page login | Basic Auth | User and password for your team |
-| Inquiries database | Postgres | Host `db`, database and user `inquiries`, your `DB_PASSWORD`, SSL disabled |
+   ```bash
+   docker compose exec n8n n8n import:workflow --separate --input=/workflows
+   ```
 
-5. In the **Settings** node of each workflow, set where to notify the team and where to send approved messages. Both are plain JSON webhooks, so any channel works.
-6. Publish the three workflows and send a message:
+4. Create these credentials in n8n and select them in the nodes that ask for them:
 
-```bash
-curl -X POST http://localhost:5678/webhook/inquiry \
-  -H "Content-Type: application/json" -H "x-webhook-secret: YOUR_SECRET" \
-  -d '{"message_id":"1","channel":"form","contact":"ana@example.com","name":"Ana","text":"Hola, cuánto sale un placard?"}'
-```
+   | Credential | Type | Value |
+   | --- | --- | --- |
+   | Inquiry webhook secret | Header Auth | `x-webhook-secret` and a secret of your own |
+   | Claude API key | Header Auth | `x-api-key` and your key |
+   | Channel gateway token | Header Auth | The header your WhatsApp or email provider expects |
+   | Approval page login | Basic Auth | User and password for the team |
+   | Inquiries database | Postgres | Host `db`, database and user `inquiries`, your `DB_PASSWORD`, SSL disabled |
 
-The workshop's products, areas and limits are in [`src/business.json`](src/business.json). Run `npm run build` after a change and import again.
+5. In the **Settings** node of each workflow, set the address that notifies the team and the one that sends messages.
+6. Publish the three workflows and send a test message:
 
-## Tests
+   ```bash
+   curl -X POST http://localhost:5678/webhook/inquiry \
+     -H "Content-Type: application/json" -H "x-webhook-secret: YOUR_SECRET" \
+     -d '{"message_id":"1","channel":"form","contact":"ana@example.com","name":"Ana","text":"Hola, cuánto sale un placard?"}'
+   ```
 
-- `npm test` checks the rules. It takes a second and needs no accounts.
-- `scripts/e2e.mjs` runs the three workflows in a real n8n with a real PostgreSQL: duplicates, double clicks, messages that cross, API outages, failed deliveries and follow-ups. Claude is replaced by a local stub, so this checks the workflows and not the model.
-- `npm run eval` checks the model. It sends the 24 labelled messages in [`evals/cases.json`](evals/cases.json) to Claude and scores each field, including typos, corrections, mixed units and prompt injection. It needs credentials and spends tokens. Add a number to repeat each case, as in `npm run eval -- 3`.
+Products, delivery areas and limits are in [`src/business.json`](src/business.json). After changing them, run `npm run build` and import the workflows again.
 
-## Known limits
-
-- It reads text only. Photos and voice notes need a person.
-- Questions about materials do not get an answer in the draft. The person approving adds it.
-- The approval page has one shared login, so the log says what was decided but not who decided it.
-- Before going live, the evals should include real messages, with personal data removed.
-
-## Stack
-
-n8n, PostgreSQL, JavaScript, Claude (Opus 5.6, structured outputs), Docker.
-
-Built by [Juan Urriza](https://juanurriza.com/portfolio).
+Made with n8n, PostgreSQL, JavaScript and Claude by [Juan Urriza](https://juanurriza.com/portfolio).
