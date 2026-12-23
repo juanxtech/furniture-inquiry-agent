@@ -16,8 +16,8 @@ function readDecision(body) {
 
 const readDraftId = (query) => (UUID.test(String(query?.draft || '')) ? String(query.draft) : null);
 
-const layout = (title, content) => `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+const layout = (business, title, content) => `<!doctype html>
+<html lang="${business.language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>
 <style>
 body{font:16px/1.5 system-ui,sans-serif;color:#14171f;background:#fafaf7;margin:0}
@@ -31,22 +31,24 @@ button{font:inherit;font-weight:600;min-height:48px;padding:0 20px;border-radius
 button.primary{background:#0f6b5c;border-color:#0f6b5c;color:#fff}
 </style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`;
 
-function draftPage(draft) {
-  if (!draft || !draft.draft_id) return notice('Ese borrador no existe');
-  if (draft.status !== 'pending') return notice('Ese borrador ya fue resuelto');
+function draftPage(draft, business) {
+  const { page } = business;
+  if (!draft || !draft.draft_id) return notice(business, page.not_found);
+  if (draft.status !== 'pending') return notice(business, page.already_decided);
   const messages = (draft.conversation || []).map((m) => `<div class="message">${escapeHtml(m)}</div>`).join('');
   return layout(
-    `Respuesta para ${draft.name || draft.contact}`,
-    `<h2>Lo que escribió</h2>${messages}
+    business,
+    page.title.replace('{name}', () => draft.name || draft.contact),
+    `<h2>${page.their_message}</h2>${messages}
 <form method="post" action="approval">
 <input type="hidden" name="draft_id" value="${escapeHtml(draft.draft_id)}">
-<h2><label for="text">Tu respuesta</label></h2>
+<h2><label for="text">${page.your_reply}</label></h2>
 <textarea id="text" name="text" required maxlength="4000">${escapeHtml(draft.body)}</textarea>
-<div class="actions"><button class="primary" name="decision" value="approve">Aprobar y enviar</button>
-<button name="decision" value="reject">Descartar</button></div></form>`,
+<div class="actions"><button class="primary" name="decision" value="approve">${page.approve}</button>
+<button name="decision" value="reject">${page.discard}</button></div></form>`,
   );
 }
 
-const notice = (title, text = '') => layout(title, text ? `<p>${escapeHtml(text)}</p>` : '');
+const notice = (business, title, text = '') => layout(business, title, text ? `<p>${escapeHtml(text)}</p>` : '');
 
 module.exports = { draftPage, notice, readDecision, readDraftId, escapeHtml };

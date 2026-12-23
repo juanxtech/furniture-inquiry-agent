@@ -8,7 +8,7 @@ An n8n project for custom furniture workshops. It reads the messages that come i
 
 ## The business problem
 
-A workshop pays for ads and gets messages like "Hola, cuánto sale un placard?" ("Hi, how much is a wardrobe?"). There is no way to quote that. Someone has to ask for the size and the delivery area, wait, and remember to write again two days later.
+A workshop pays for ads and gets messages like "Hi, how much is a wardrobe?". There is no way to quote that. Someone has to ask for the size and the delivery area, wait, and remember to write again two days later.
 
 That work usually falls on the same person who measures, builds and installs. Replies go out late, nobody follows up, and an inquiry that cost money goes cold.
 
@@ -31,14 +31,14 @@ This is a working demo. No workshop uses it yet, so I have no sales results to s
 
 ## An example
 
-1. Ana writes: "Hola, cuánto sale un placard?"
+1. Anna writes: "Hi, how much is a wardrobe?"
 2. Claude picks out the facts: she wants a quote for a wardrobe, and gave no size or area.
 3. The rules see that two things are missing and draft the reply in the screenshot above.
 4. Someone reads it, changes it if needed, and approves it.
-5. Ana answers: "Es de 2,40 x 2,60 para Olivos".
+5. Anna answers: "It's 8 ft x 7 ft, for Evanston".
 6. The inquiry now has everything, so the next draft tells her the quote is on its way. Once it is sent, the inquiry is marked as ready to quote.
 
-If Ana doesn't answer in step 5, a follow-up is drafted after 48 hours.
+If Anna doesn't answer in step 5, a follow-up is drafted after 48 hours.
 
 ## The workflows
 
@@ -53,6 +53,18 @@ If Ana doesn't answer in step 5, a follow-up is drafted after 48 hours.
 **3. Follow-up.** Runs every hour during working hours. It looks for customers who went quiet, and for inquiries that got stuck because something failed.
 
 ![Follow-up workflow in n8n](docs/3-follow-up.png)
+
+## English and Spanish
+
+I'm from Buenos Aires, where a customer would write "Hola, cuánto sale un placard de 2,40 x 2,60?". The project works in either language, one at a time. Everything that depends on it is in a profile:
+
+| | [`profiles/en.json`](profiles/en.json) | [`profiles/es.json`](profiles/es.json) |
+| --- | --- | --- |
+| Made-up workshop | Northside Woodworks, Chicago | Taller Norte, Buenos Aires |
+| Workflows to import | [`workflows/en`](workflows/en) | [`workflows/es`](workflows/es) |
+| Sample messages for the evals | [`evals/cases.en.json`](evals/cases.en.json) | [`evals/cases.es.json`](evals/cases.es.json) |
+
+Customers can write sizes in feet, inches, metres, centimetres or millimetres. They are stored in centimetres. Adapting this to another workshop means editing a profile, not the workflows.
 
 ## Why I built it this way
 
@@ -78,15 +90,15 @@ If a second message arrives while the first is still being read, the older resul
 
 ### The code in n8n is the code that gets tested
 
-The logic lives in `src/`. `npm run build` puts it inside the n8n nodes, so I don't edit it in two places.
+The logic lives in `src/` and the texts in `profiles/`. `npm run build` puts both inside the n8n nodes, so I don't edit it in two places.
 
 ## What has been tested
 
 | Test | What it covers | Result |
 | --- | --- | --- |
-| `npm test` | The rules | 16 of 16 pass |
-| `scripts/e2e.mjs` | The three workflows in a real n8n with PostgreSQL: repeated messages, double clicks, API failures, failed deliveries, follow-ups | 15 of 15 pass |
-| `npm run eval` | How well Claude reads 24 sample messages, with typos, mixed units and attempts to trick it | Not run yet |
+| `npm test` | The rules | 18 of 18 pass |
+| `scripts/e2e.mjs` | The three workflows in a real n8n with PostgreSQL: repeated messages, double clicks, API failures, failed deliveries, follow-ups | 15 of 15 pass in each language |
+| `npm run eval` | How well Claude reads 24 sample messages per language, with typos, mixed units and attempts to trick it | Not run yet |
 
 The end-to-end test uses fixed answers in place of Claude, so it says nothing about how well the model reads. The third test is for that. It calls the paid API.
 
@@ -103,10 +115,10 @@ You need Docker, Node 22 or later, and a Claude API key.
 
 1. Copy `.env.example` to `.env`, fill in both values and run `docker compose up -d`.
 2. Open http://localhost:5678 and create your n8n user.
-3. Import the workflows:
+3. Import the workflows (use `/workflows/es` for Spanish):
 
    ```bash
-   docker compose exec n8n n8n import:workflow --separate --input=/workflows
+   docker compose exec n8n n8n import:workflow --separate --input=/workflows/en
    ```
 
 4. Create these credentials in n8n and select them in the nodes that ask for them:
@@ -125,9 +137,9 @@ You need Docker, Node 22 or later, and a Claude API key.
    ```bash
    curl -X POST http://localhost:5678/webhook/inquiry \
      -H "Content-Type: application/json" -H "x-webhook-secret: YOUR_SECRET" \
-     -d '{"message_id":"1","channel":"form","contact":"ana@example.com","name":"Ana","text":"Hola, cuánto sale un placard?"}'
+     -d '{"message_id":"1","channel":"form","contact":"anna@example.com","name":"Anna","text":"Hi, how much is a wardrobe?"}'
    ```
 
-Products, delivery areas and limits are in [`src/business.json`](src/business.json). After changing them, run `npm run build` and import the workflows again.
+Products, delivery areas, limits and texts are in `profiles/`. After changing them, run `npm run build` and import the workflows again.
 
 Made with n8n, PostgreSQL, JavaScript and Claude by [Juan Urriza](https://juanurriza.com/portfolio).

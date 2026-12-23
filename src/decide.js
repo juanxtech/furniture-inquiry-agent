@@ -22,7 +22,7 @@ function readExtraction(response) {
 // --- 2. Keep only what the customer really said ---
 
 const fold = (text) =>
-  String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const saidByCustomer = (quote, messages) => {
   const wanted = quote ? fold(quote) : '';
@@ -54,12 +54,6 @@ function verify(data, messages, business) {
 
 // --- 3. Decide what happens next ---
 
-const QUESTIONS = {
-  product: '¿Qué mueble necesitás?',
-  measures: '¿Qué medidas tiene el espacio? Con el ancho y el alto aproximados alcanza.',
-  zone: '¿En qué zona sería la entrega?',
-};
-
 function missingFacts(facts) {
   const missing = [];
   if (!facts.product) missing.push('product');
@@ -75,10 +69,11 @@ const firstName = (name) => {
 
 function compose({ name, lines, business }) {
   const who = firstName(name);
-  return [`Hola${who ? ` ${who}` : ''}, gracias por escribir a ${business.name}.`, ...lines].join('\n\n');
+  const greeting = (who ? business.texts.greeting : business.texts.greeting_no_name)
+    .replace('{name}', who)
+    .replace('{business}', business.name);
+  return [greeting, ...lines].join('\n\n');
 }
-
-const PRICE_LINE = 'El precio depende de las medidas y los materiales, así que te lo pasamos en el presupuesto.';
 
 function toPerson(reason, extra = {}) {
   return { route: 'person', reason, facts: null, missing: [], dropped: [], draft: null, ...extra };
@@ -93,15 +88,16 @@ function decide({ response, messages, name, business }) {
   if (facts.zone === 'outside') return toPerson('outside_area', { facts, dropped });
 
   const missing = missingFacts(facts);
-  const price = facts.asks_price ? [PRICE_LINE] : [];
+  const { texts } = business;
+  const price = facts.asks_price ? [texts.price] : [];
 
   if (missing.length > 0) {
-    const questions = missing.slice(0, business.max_questions).map((key) => QUESTIONS[key]);
-    const intro = questions.length > 1 ? 'Para preparar tu presupuesto necesitamos dos datos:' : 'Para preparar tu presupuesto nos falta un dato:';
+    const questions = missing.slice(0, business.max_questions).map((key) => texts[`ask_${key}`]);
+    const intro = questions.length > 1 ? texts.need_many : texts.need_one;
     const lines = [...price, [intro, ...questions].join('\n')];
     return { route: 'ask', reason: 'missing_data', facts, missing, dropped, draft: compose({ name, lines, business }) };
   }
-  const lines = [...price, 'Ya tenemos lo que hace falta. Preparamos el presupuesto y te lo mandamos por acá.'];
+  const lines = [...price, texts.complete];
   return { route: 'quote', reason: 'complete', facts, missing, dropped, draft: compose({ name, lines, business }) };
 }
 

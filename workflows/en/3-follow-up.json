@@ -1,0 +1,354 @@
+{
+  "id": "inquiryFollowup01",
+  "name": "3. Follow-up",
+  "active": false,
+  "nodes": [
+    {
+      "id": "working-hours",
+      "name": "Working hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9-18 * * 1-6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "notify_url",
+              "name": "notify_url",
+              "value": "https://example.com/notify",
+              "type": "string"
+            },
+            {
+              "id": "approval_url",
+              "name": "approval_url",
+              "value": "http://localhost:5678/webhook/approval",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "who-went-quiet",
+      "name": "Who went quiet",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from due_followups($1, $2)",
+        "options": {
+          "queryReplacement": "={{ [48, 2] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "inquiryDb",
+          "name": "Inquiries database"
+        }
+      }
+    },
+    {
+      "id": "write-follow-up",
+      "name": "Write follow-up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ and profiles/. Edit there and run: npm run build\n\nconst business = {\n  \"language\": \"en\",\n  \"message_language\": \"English\",\n  \"timezone\": \"America/Chicago\",\n  \"name\": \"Northside Woodworks\",\n  \"city\": \"Chicago\",\n  \"products\": [\n    \"wardrobe\",\n    \"walk-in closet\",\n    \"kitchen cabinets\",\n    \"vanity\",\n    \"bookcase\",\n    \"media console\",\n    \"desk\",\n    \"table\",\n    \"other\"\n  ],\n  \"served_zones\": [\n    \"Chicago\",\n    \"North Suburbs\",\n    \"West Suburbs\",\n    \"South Suburbs\"\n  ],\n  \"min_cm\": 20,\n  \"max_cm\": 700,\n  \"max_questions\": 2,\n  \"followup_after_hours\": 48,\n  \"max_followups\": 2,\n  \"texts\": {\n    \"greeting\": \"Hi {name}, thanks for writing to {business}.\",\n    \"greeting_no_name\": \"Hi, thanks for writing to {business}.\",\n    \"price\": \"The price depends on the size and the materials, so we'll include it in your quote.\",\n    \"need_one\": \"To prepare your quote we need one more detail:\",\n    \"need_many\": \"To prepare your quote we need two details:\",\n    \"ask_product\": \"What piece do you need?\",\n    \"ask_measures\": \"What size is the space? Approximate width and height are enough.\",\n    \"ask_zone\": \"Which area would we deliver to?\",\n    \"complete\": \"That's everything we need. We'll prepare your quote and send it here.\",\n    \"followups\": [\n      \"Did you get a chance to see our message? With those details we can prepare your quote.\",\n      \"This is our last message about this quote. If you want to pick it up later, just reply here.\"\n    ]\n  },\n  \"page\": {\n    \"title\": \"Reply to {name}\",\n    \"their_message\": \"What they wrote\",\n    \"your_reply\": \"Your reply\",\n    \"approve\": \"Approve and send\",\n    \"discard\": \"Discard\",\n    \"not_found\": \"That draft doesn't exist\",\n    \"already_decided\": \"That draft was already handled\",\n    \"sent\": \"Message sent\",\n    \"send_failed\": \"We couldn't send it\",\n    \"send_failed_detail\": \"The inquiry was left for a person to handle. Check whether the message arrived before writing again.\",\n    \"discarded\": \"Draft discarded\",\n    \"discarded_detail\": \"The inquiry was left for a person to handle.\",\n    \"unreadable\": \"We couldn't read the decision\",\n    \"unreadable_detail\": \"Open the link again and retry.\"\n  },\n  \"notify\": {\n    \"draft\": \"There is a reply to approve\",\n    \"followup\": \"There is a follow-up to approve\",\n    \"person\": \"An inquiry needs a person\"\n  }\n};\n\nconst loaded = {};\n\nloaded['./decide.js'] = ((module, require) => {\n// The model reads. This file decides. Every rule that affects the customer lives here,\n// in plain code, and has a test.\n\n// --- 1. Read the API response without trusting it ---\n\nfunction readExtraction(response) {\n  if (!response || response.type !== 'message' || !Array.isArray(response.content)) {\n    return { ok: false, reason: 'api_error' };\n  }\n  // refusal, max_tokens and schema_enforcement_failed all mean the content is not usable.\n  if (response.stop_reason !== 'end_turn') return { ok: false, reason: response.stop_reason || 'no_stop_reason' };\n  const text = response.content.filter((block) => block.type === 'text').pop();\n  try {\n    const data = JSON.parse(text.text);\n    if (!data || typeof data !== 'object' || typeof data.intent !== 'string') throw new Error('shape');\n    return { ok: true, data };\n  } catch (error) {\n    return { ok: false, reason: 'invalid_json' };\n  }\n}\n\n// --- 2. Keep only what the customer really said ---\n\nconst fold = (text) =>\n  String(text).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[\\u2018\\u2019\\u2032]/g, \"'\").replace(/[\\u201c\\u201d\\u2033]/g, '\"').toLowerCase().replace(/\\s+/g, ' ').trim();\n\nconst saidByCustomer = (quote, messages) => {\n  const wanted = quote ? fold(quote) : '';\n  return wanted.length > 0 && messages.some((message) => fold(message).includes(wanted));\n};\n\nfunction verify(data, messages, business) {\n  const facts = { ...data };\n  const dropped = [];\n  const sizes = ['width_cm', 'height_cm', 'depth_cm'];\n\n  if (sizes.some((key) => facts[key] != null) && !saidByCustomer(facts.measures_quote, messages)) {\n    sizes.forEach((key) => (facts[key] = null));\n    dropped.push('measures_without_evidence');\n  }\n  for (const key of sizes) {\n    if (facts[key] == null) continue;\n    if (typeof facts[key] !== 'number' || facts[key] < business.min_cm || facts[key] > business.max_cm) {\n      facts[key] = null;\n      dropped.push(`${key}_out_of_range`);\n    }\n  }\n  if (facts.zone != null && !saidByCustomer(facts.zone_quote, messages)) {\n    facts.zone = null;\n    dropped.push('zone_without_evidence');\n  }\n  return { facts, dropped };\n}\n\n// --- 3. Decide what happens next ---\n\nfunction missingFacts(facts) {\n  const missing = [];\n  if (!facts.product) missing.push('product');\n  if (facts.width_cm == null || facts.height_cm == null) missing.push('measures');\n  if (!facts.zone) missing.push('zone');\n  return missing;\n}\n\nconst firstName = (name) => {\n  const word = String(name || '').trim().split(/\\s+/)[0] || '';\n  return /^[\\p{L}'-]{2,20}$/u.test(word) ? word : '';\n};\n\nfunction compose({ name, lines, business }) {\n  const who = firstName(name);\n  const greeting = (who ? business.texts.greeting : business.texts.greeting_no_name)\n    .replace('{name}', who)\n    .replace('{business}', business.name);\n  return [greeting, ...lines].join('\\n\\n');\n}\n\nfunction toPerson(reason, extra = {}) {\n  return { route: 'person', reason, facts: null, missing: [], dropped: [], draft: null, ...extra };\n}\n\nfunction decide({ response, messages, name, business }) {\n  const read = readExtraction(response);\n  if (!read.ok) return toPerson(`model_${read.reason}`);\n\n  const { facts, dropped } = verify(read.data, messages, business);\n  if (facts.intent !== 'quote') return toPerson(facts.intent, { facts, dropped });\n  if (facts.zone === 'outside') return toPerson('outside_area', { facts, dropped });\n\n  const missing = missingFacts(facts);\n  const { texts } = business;\n  const price = facts.asks_price ? [texts.price] : [];\n\n  if (missing.length > 0) {\n    const questions = missing.slice(0, business.max_questions).map((key) => texts[`ask_${key}`]);\n    const intro = questions.length > 1 ? texts.need_many : texts.need_one;\n    const lines = [...price, [intro, ...questions].join('\\n')];\n    return { route: 'ask', reason: 'missing_data', facts, missing, dropped, draft: compose({ name, lines, business }) };\n  }\n  const lines = [...price, texts.complete];\n  return { route: 'quote', reason: 'complete', facts, missing, dropped, draft: compose({ name, lines, business }) };\n}\n\nmodule.exports = { decide, verify, readExtraction, missingFacts, compose };\nreturn module.exports;\n})({ exports: {} }, (name) => loaded[name]);\n\nloaded['./followup.js'] = ((module, require) => {\n// Text for customers who stopped answering. A person still approves it.\nconst { compose } = require('./decide.js');\n\nfunction followup({ name, followups, business }) {\n  const text = business.texts.followups[followups];\n  if (!text || followups >= business.max_followups) return null;\n  return compose({ name, lines: [text], business });\n}\n\nmodule.exports = { followup };\nreturn module.exports;\n})({ exports: {} }, (name) => loaded[name]);\n\nconst { followup } = loaded['./followup.js'];\nreturn $input.all()\n  .filter((item) => item.json.inquiry_id)\n  .map(({ json }) => ({ json: { inquiry_id: json.inquiry_id, body: followup({ ...json, business }) } }))\n  .filter((item) => item.json.body);"
+      }
+    },
+    {
+      "id": "save-follow-up",
+      "name": "Save follow-up",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from save_followup($1::bigint, $2)",
+        "options": {
+          "queryReplacement": "={{ [$json.inquiry_id, $json.body] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "inquiryDb",
+          "name": "Inquiries database"
+        }
+      }
+    },
+    {
+      "id": "draft-saved-",
+      "name": "Draft saved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$json.draft_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ask-for-approval",
+      "name": "Ask for approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.notify_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: \"There is a follow-up to approve\", link: $('Settings').first().json.approval_url + '?draft=' + $json.draft_id }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "rescue-stuck",
+      "name": "Rescue stuck",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from rescue_stuck($1)",
+        "options": {
+          "queryReplacement": "={{ [10] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "inquiryDb",
+          "name": "Inquiries database"
+        }
+      }
+    },
+    {
+      "id": "any-",
+      "name": "Any?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$json.inquiry_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "tell-the-team",
+      "name": "Tell the team",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.notify_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: \"An inquiry needs a person\", reason: 'not_processed', contact: $json.contact }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Working hours": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Who went quiet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Rescue stuck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Who went quiet": {
+      "main": [
+        [
+          {
+            "node": "Write follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write follow-up": {
+      "main": [
+        [
+          {
+            "node": "Save follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save follow-up": {
+      "main": [
+        [
+          {
+            "node": "Draft saved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft saved?": {
+      "main": [
+        [
+          {
+            "node": "Ask for approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rescue stuck": {
+      "main": [
+        [
+          {
+            "node": "Any?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any?": {
+      "main": [
+        [
+          {
+            "node": "Tell the team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Chicago"
+  }
+}

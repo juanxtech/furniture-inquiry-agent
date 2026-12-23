@@ -4,7 +4,8 @@
 //
 // n8n and PostgreSQL are heavy, so they live in a folder of their own:
 //   mkdir ../n8n-lab && cd ../n8n-lab && npm init -y && npm i n8n embedded-postgres
-//   LAB=../n8n-lab node scripts/e2e.mjs
+//   LAB=../n8n-lab node scripts/e2e.mjs        (English)
+//   LAB=../n8n-lab node scripts/e2e.mjs es     (Spanish)
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,10 +21,19 @@ const lab = path.resolve(process.env.LAB ?? '../n8n-lab');
 const labRequire = createRequire(path.join(lab, 'package.json'));
 const { default: EmbeddedPostgres } = await import(pathToFileURL(labRequire.resolve('embedded-postgres')).href);
 const work = mkdtempSync(path.join(tmpdir(), 'inquiry-e2e-'));
-const PORT = { n8n: 5690, broker: 5691, stub: 5692, db: 5693 };
+const language = process.argv[2] ?? 'en';
+const profile = JSON.parse(readFileSync(path.join(root, 'profiles', `${language}.json`), 'utf8'));
+const say = {
+  en: { first: 'Hi, how much is a wardrobe?', price: 'how much', size: '8 ft x 7 ft', width: 243.8, height: 213.4, place: 'Evanston', second: "It's 8 ft x 7 ft, for Evanston", slow: 'SLOW hi, a wardrobe', short: 'a wardrobe', bad: 'It came with a broken drawer', drawer: 'drawer', edited: 'Text edited by a person' },
+  es: { first: 'Hola, cuánto sale un placard?', price: 'sale', size: '2,40 x 2,60', width: 240, height: 260, place: 'Olivos', second: 'Es de 2,40 x 2,60 para Olivos', slow: 'SLOW hola, un placard', short: 'un placard', bad: 'Vino con un cajón roto', drawer: 'cajón', edited: 'Texto editado por una persona' },
+}[language];
+// Each language has its own ports, so both can run at the same time.
+const first = language === 'es' ? 5700 : 5690;
+const PORT = { n8n: first, broker: first + 1, stub: first + 2, db: first + 3 };
 const base = `http://127.0.0.1:${PORT.n8n}/webhook`;
 const stub = `http://127.0.0.1:${PORT.stub}`;
 const SECRET = 'e2e-only';
+const asHtml = (text) => text.replace(/'/g, '&#39;');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(what, check, ms = 20000) {
   const end = Date.now() + ms;
@@ -44,9 +54,9 @@ const facts = (f) => ({
 });
 function reading(text) {
   if (text.includes('REFUSE')) return { stop_reason: 'refusal', data: '' };
-  if (text.includes('cajón')) return { data: facts({ intent: 'complaint' }) };
-  const full = text.includes('2,40 x 2,60');
-  return { data: facts({ product: 'placard', asks_price: text.includes('sale'), ...(full && { width_cm: 240, height_cm: 260, measures_quote: '2,40 x 2,60', zone: 'GBA Norte', zone_quote: 'Olivos' }) }) };
+  if (text.includes(say.drawer)) return { data: facts({ intent: 'complaint' }) };
+  const full = text.includes(say.size);
+  return { data: facts({ product: profile.products[0], asks_price: text.includes(say.price), ...(full && { width_cm: say.width, height_cm: say.height, measures_quote: say.size, zone: profile.served_zones[1], zone_quote: say.place }) }) };
 }
 const server = createServer((req, res) => {
   let raw = '';
@@ -57,7 +67,7 @@ const server = createServer((req, res) => {
       seen.claude.push({ headers: req.headers, body });
       const text = body.messages[0].content;
       if (text.includes('OVERLOADED')) return reply(529, { type: 'error', error: { type: 'overloaded_error', message: 'x' } });
-      if (text.includes('SLOW') && !text.includes('2,40')) await sleep(3000);
+      if (text.includes('SLOW') && !text.includes(say.size)) await sleep(3000);
       const { data, stop_reason = 'end_turn' } = reading(text);
       return reply(200, { type: 'message', stop_reason, content: data ? [{ type: 'text', text: JSON.stringify(data) }] : [] });
     }
@@ -91,7 +101,7 @@ async function check(name, fn) {
 let counter = 0;
 const inquiry = (text, extra = {}, secret = SECRET) => fetch(`${base}/inquiry`, {
   method: 'POST', headers: { 'Content-Type': 'application/json', 'x-webhook-secret': secret },
-  body: JSON.stringify({ message_id: `m${(counter += 1)}`, channel: 'whatsapp', contact: `+54 9 11 5555 ${1000 + counter}`, name: 'Ana Prueba', text, ...extra }),
+  body: JSON.stringify({ message_id: `m${(counter += 1)}`, channel: 'whatsapp', contact: `+54 9 11 5555 ${1000 + counter}`, name: 'Ana Test', text, ...extra }),
 });
 const login = { Authorization: `Basic ${Buffer.from(`team:${SECRET}`).toString('base64')}` };
 const decideOn = (link, fields) => fetch(link, { method: 'POST', headers: login, body: new URLSearchParams({ draft_id: new URL(link).searchParams.get('draft'), ...fields }) });
@@ -121,7 +131,7 @@ try {
     { id: 'inquiryDb', name: 'Inquiries database', type: 'postgres', data: { host: '127.0.0.1', port: PORT.db, database: 'postgres', user: 'postgres', password: SECRET, ssl: 'disable', sshTunnel: false } },
   ]));
   const flows = path.join(work, 'flows');
-  writeWorkflows(flows, {
+  writeWorkflows(flows, language, {
     claude_url: `${stub}/claude`, notify_url: `${stub}/notify`, outbound_url: `${stub}/send`, approval_url: `${base}/approval`, cron: '*/4 * * * * *',
   });
   n8n('import:credentials', `--input=${path.join(work, 'credentials.json')}`);
@@ -133,9 +143,9 @@ try {
   await until('n8n to be ready', async () => (await inquiry('', { channel: 'x' })).status === 400, 90000);
   console.timeEnd('setup');
 
-  await check('rejects a caller without the secret', async () => assert.equal((await inquiry('hola', {}, 'wrong')).status, 403));
+  await check('rejects a caller without the secret', async () => assert.equal((await inquiry('hi', {}, 'wrong')).status, 403));
   await check('rejects bad input before any model call', async () => {
-    const response = await inquiry('hola', { contact: 'nobody' });
+    const response = await inquiry('hi', { contact: 'nobody' });
     assert.equal(response.status, 400);
     assert.equal((await response.json()).errors.length, 1);
     assert.equal(seen.claude.length, 0);
@@ -143,7 +153,7 @@ try {
 
   const ana = { contact: '+54 9 11 5555-0101', message_id: 'ana-1' };
   await check('asks for the missing data and waits for a person', async () => {
-    assert.equal((await inquiry('Hola, cuánto sale un placard?', ana)).status, 202);
+    assert.equal((await inquiry(say.first, ana)).status, 202);
     await linkFor(ana.contact);
     assert.equal((await byContact(ana.contact)).status, 'waiting_approval');
     assert.equal(seen.send.length, 0);
@@ -152,7 +162,7 @@ try {
   });
   await check('the same delivery twice is handled once', async () => {
     const calls = seen.claude.length;
-    const response = await inquiry('Hola, cuánto sale un placard?', ana);
+    const response = await inquiry(say.first, ana);
     assert.equal((await response.json()).duplicate, true);
     await sleep(500);
     assert.equal(seen.claude.length, calls);
@@ -162,37 +172,38 @@ try {
     assert.equal((await fetch(link)).status, 401);
     const page = await fetch(link, { headers: login });
     assert.match(page.headers.get('content-type'), /text\/html/);
-    assert.match(await page.text(), /cuánto sale un placard[\s\S]*¿Qué medidas/);
-    assert.match(await (await fetch(`${base}/approval?draft=nope`, { headers: login })).text(), /no existe/);
+    const html = await page.text();
+    assert.ok(html.includes(say.first) && html.includes(profile.texts.ask_measures));
+    assert.ok((await (await fetch(`${base}/approval?draft=nope`, { headers: login })).text()).includes(asHtml(profile.page.not_found)));
   });
   await check('sends the edited text once, even with a double click', async () => {
     const link = await linkFor(ana.contact);
-    const fields = { decision: 'approve', text: 'Texto editado por una persona' };
+    const fields = { decision: 'approve', text: say.edited };
     const pages = await Promise.all([decideOn(link, fields), decideOn(link, fields)]).then((all) => Promise.all(all.map((r) => r.text())));
     assert.equal(seen.send.length, 1);
     assert.equal(seen.send[0].text, fields.text);
     assert.equal(seen.send[0].auth, `Bearer ${SECRET}`);
-    assert.equal(pages.filter((p) => p.includes('Mensaje enviado')).length, 1);
+    assert.equal(pages.filter((p) => p.includes(profile.page.sent)).length, 1);
     assert.equal((await byContact(ana.contact)).status, 'waiting_customer');
   });
   await check('a second message completes the same inquiry', async () => {
-    await inquiry('Es de 2,40 x 2,60 para Olivos', { ...ana, message_id: 'ana-2' });
+    await inquiry(say.second, { ...ana, message_id: 'ana-2' });
     const link = await linkFor(ana.contact);
-    await decideOn(link, { decision: 'approve', text: 'Listo' });
+    await decideOn(link, { decision: 'approve', text: 'Done' });
     assert.equal((await byContact(ana.contact)).status, 'ready_to_quote');
     assert.equal((await row('select count(*)::int n from inquiries where contact = $1', ['5491155550101'])).n, 1);
   });
   await check('a slow, outdated reading does not overwrite a newer one', async () => {
     const leo = { contact: '+54 9 11 5555-0202' };
-    await inquiry('SLOW hola, un placard', leo);
-    await inquiry('de 2,40 x 2,60 para Olivos', leo);
+    await inquiry(say.slow, leo);
+    await inquiry(say.second, leo);
     await until('stale event', () => row("select 1 from events where type = 'stale_decision'"));
     const { id, facts: saved } = await byContact(leo.contact);
-    assert.equal(saved.width_cm, 240);
+    assert.equal(saved.width_cm, say.width);
     assert.equal((await row('select count(*)::int n from drafts where inquiry_id = $1', [id])).n, 1);
   });
   for (const [name, text, reason] of [
-    ['a complaint', 'Vino con un cajón roto', 'complaint'], ['a refusal', 'REFUSE', 'model_refusal'], ['an API outage', 'OVERLOADED', 'model_api_error'],
+    ['a complaint', say.bad, 'complaint'], ['a refusal', 'REFUSE', 'model_refusal'], ['an API outage', 'OVERLOADED', 'model_api_error'],
   ]) {
     await check(`${name} goes to a person`, async () => {
       const contact = `+54 9 11 5555-03${counter}`;
@@ -205,31 +216,31 @@ try {
   }
   await check('a failed delivery is recorded and goes to a person', async () => {
     const contact = '+54 9 11 5555-0404';
-    await inquiry('un placard', { contact });
+    await inquiry(say.short, { contact });
     const link = await linkFor(contact);
     sendStatus = 500;
-    const page = await (await decideOn(link, { decision: 'approve', text: 'Hola' })).text();
+    const page = await (await decideOn(link, { decision: 'approve', text: 'Hi' })).text();
     sendStatus = 200;
-    assert.match(page, /No pudimos enviarlo/);
+    assert.ok(page.includes(asHtml(profile.page.send_failed)));
     assert.equal((await byContact(contact)).status, 'with_person');
   });
   await check('a rejected draft is never sent', async () => {
     const contact = '+54 9 11 5555-0505';
-    await inquiry('un placard', { contact });
+    await inquiry(say.short, { contact });
     const sent = seen.send.length;
-    assert.match(await (await decideOn(await linkFor(contact), { decision: 'reject' })).text(), /descartado/);
+    assert.ok((await (await decideOn(await linkFor(contact), { decision: 'reject' })).text()).includes(profile.page.discarded));
     assert.equal(seen.send.length, sent);
   });
   await check('follows up twice after 48 h, then stops', async () => {
     const contact = '+54 9 11 5555-0606';
-    await inquiry('un placard', { contact });
-    await decideOn(await linkFor(contact), { decision: 'approve', text: 'Hola' });
+    await inquiry(say.short, { contact });
+    await decideOn(await linkFor(contact), { decision: 'approve', text: 'Hi' });
     const age = () => db.query("update inquiries set last_outbound_at = now() - interval '49 hours', last_inbound_at = now() - interval '50 hours' where contact = $1", [contact.replace(/\D/g, '')]);
-    for (const words of [/Pudiste/, /última vez/]) {
+    for (const words of profile.texts.followups) {
       await age();
       const link = await linkFor(contact);
-      assert.match(await (await fetch(link, { headers: login })).text(), words);
-      await decideOn(link, { decision: 'approve', text: 'Seguimiento' });
+      assert.ok((await (await fetch(link, { headers: login })).text()).includes(asHtml(words)));
+      await decideOn(link, { decision: 'approve', text: 'Follow-up' });
     }
     await age();
     await sleep(5000);

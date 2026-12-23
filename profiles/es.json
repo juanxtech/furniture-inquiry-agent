@@ -1,0 +1,50 @@
+{
+  "language": "es",
+  "message_language": "Argentine Spanish",
+  "timezone": "America/Argentina/Buenos_Aires",
+  "name": "Taller Norte",
+  "city": "Buenos Aires",
+  "products": ["placard", "vestidor", "cocina", "bajo mesada", "biblioteca", "rack", "escritorio", "mesa", "otro"],
+  "served_zones": ["CABA", "GBA Norte", "GBA Oeste", "GBA Sur"],
+  "min_cm": 20,
+  "max_cm": 700,
+  "max_questions": 2,
+  "followup_after_hours": 48,
+  "max_followups": 2,
+  "texts": {
+    "greeting": "Hola {name}, gracias por escribir a {business}.",
+    "greeting_no_name": "Hola, gracias por escribir a {business}.",
+    "price": "El precio depende de las medidas y los materiales, así que te lo pasamos en el presupuesto.",
+    "need_one": "Para preparar tu presupuesto nos falta un dato:",
+    "need_many": "Para preparar tu presupuesto necesitamos dos datos:",
+    "ask_product": "¿Qué mueble necesitás?",
+    "ask_measures": "¿Qué medidas tiene el espacio? Con el ancho y el alto aproximados alcanza.",
+    "ask_zone": "¿En qué zona sería la entrega?",
+    "complete": "Ya tenemos lo que hace falta. Preparamos el presupuesto y te lo mandamos por acá.",
+    "followups": [
+      "¿Pudiste ver nuestro mensaje? Con esos datos ya te preparamos el presupuesto.",
+      "Te escribimos por última vez por este presupuesto. Si más adelante querés retomarlo, respondé este mensaje y seguimos."
+    ]
+  },
+  "page": {
+    "title": "Respuesta para {name}",
+    "their_message": "Lo que escribió",
+    "your_reply": "Tu respuesta",
+    "approve": "Aprobar y enviar",
+    "discard": "Descartar",
+    "not_found": "Ese borrador no existe",
+    "already_decided": "Ese borrador ya fue resuelto",
+    "sent": "Mensaje enviado",
+    "send_failed": "No pudimos enviarlo",
+    "send_failed_detail": "La consulta quedó para que la siga una persona. Revisá si el mensaje llegó antes de escribir de nuevo.",
+    "discarded": "Borrador descartado",
+    "discarded_detail": "La consulta quedó para que la siga una persona.",
+    "unreadable": "No se pudo leer la decisión",
+    "unreadable_detail": "Volvé a abrir el link y probá de nuevo."
+  },
+  "notify": {
+    "draft": "Hay una respuesta para aprobar",
+    "followup": "Hay un seguimiento para aprobar",
+    "person": "Una consulta necesita que la vea una persona"
+  }
+}

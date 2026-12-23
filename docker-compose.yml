@@ -20,7 +20,6 @@ services:
         condition: service_healthy
     environment:
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}
-      GENERIC_TIMEZONE: America/Argentina/Buenos_Aires
     ports:
       - "127.0.0.1:5678:5678"
     volumes:

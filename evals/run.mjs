@@ -1,23 +1,29 @@
 // Runs every case through the real model and the real rules, and compares field by field.
-// Usage: npm run eval            all cases, once
-//        npm run eval -- 3       three times each, to see which cases are unstable
+// Usage: npm run eval              English cases, once
+//        npm run eval -- es        Spanish cases
+//        npm run eval -- en 3      three times each, to see which cases are unstable
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 
 const require = createRequire(import.meta.url);
-const business = require('../src/business.json');
+const language = process.argv[2] ?? 'en';
+if (!['en', 'es'].includes(language)) throw new Error('Usage: npm run eval -- [en|es] [repeats]');
+const business = require(`../profiles/${language}.json`);
 const { buildRequest } = require('../src/request.js');
 const { decide } = require('../src/decide.js');
 
-const cases = JSON.parse(readFileSync(new URL('./cases.json', import.meta.url), 'utf8'));
-const repeats = Math.max(1, Number(process.argv[2]) || 1);
+const cases = JSON.parse(readFileSync(new URL(`./cases.${language}.json`, import.meta.url), 'utf8'));
+const repeats = Math.max(1, Number(process.argv[3]) || 1);
 const client = new Anthropic();
 const jobs = cases.flatMap((c) => Array.from({ length: repeats }, () => c));
 const fields = {};
 const failures = [];
 const usage = { input: 0, output: 0 };
 let passed = 0;
+
+// Unit conversions may round differently, so sizes match within one centimetre.
+const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1 : Object.is(a, b));
 
 async function runCase({ id, messages, expect }) {
   const response = await client.beta.messages.create({
@@ -33,7 +39,7 @@ async function runCase({ id, messages, expect }) {
   for (const [field, expected] of Object.entries(expect)) {
     fields[field] ??= { ok: 0, total: 0 };
     fields[field].total += 1;
-    if (Object.is(actual[field], expected)) fields[field].ok += 1;
+    if (same(actual[field], expected)) fields[field].ok += 1;
     else wrong.push(`${field}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual[field])}`);
   }
   if (wrong.length === 0) passed += 1;

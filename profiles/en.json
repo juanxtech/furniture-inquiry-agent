@@ -1,0 +1,50 @@
+{
+  "language": "en",
+  "message_language": "English",
+  "timezone": "America/Chicago",
+  "name": "Northside Woodworks",
+  "city": "Chicago",
+  "products": ["wardrobe", "walk-in closet", "kitchen cabinets", "vanity", "bookcase", "media console", "desk", "table", "other"],
+  "served_zones": ["Chicago", "North Suburbs", "West Suburbs", "South Suburbs"],
+  "min_cm": 20,
+  "max_cm": 700,
+  "max_questions": 2,
+  "followup_after_hours": 48,
+  "max_followups": 2,
+  "texts": {
+    "greeting": "Hi {name}, thanks for writing to {business}.",
+    "greeting_no_name": "Hi, thanks for writing to {business}.",
+    "price": "The price depends on the size and the materials, so we'll include it in your quote.",
+    "need_one": "To prepare your quote we need one more detail:",
+    "need_many": "To prepare your quote we need two details:",
+    "ask_product": "What piece do you need?",
+    "ask_measures": "What size is the space? Approximate width and height are enough.",
+    "ask_zone": "Which area would we deliver to?",
+    "complete": "That's everything we need. We'll prepare your quote and send it here.",
+    "followups": [
+      "Did you get a chance to see our message? With those details we can prepare your quote.",
+      "This is our last message about this quote. If you want to pick it up later, just reply here."
+    ]
+  },
+  "page": {
+    "title": "Reply to {name}",
+    "their_message": "What they wrote",
+    "your_reply": "Your reply",
+    "approve": "Approve and send",
+    "discard": "Discard",
+    "not_found": "That draft doesn't exist",
+    "already_decided": "That draft was already handled",
+    "sent": "Message sent",
+    "send_failed": "We couldn't send it",
+    "send_failed_detail": "The inquiry was left for a person to handle. Check whether the message arrived before writing again.",
+    "discarded": "Draft discarded",
+    "discarded_detail": "The inquiry was left for a person to handle.",
+    "unreadable": "We couldn't read the decision",
+    "unreadable_detail": "Open the link again and retry."
+  },
+  "notify": {
+    "draft": "There is a reply to approve",
+    "followup": "There is a follow-up to approve",
+    "person": "An inquiry needs a person"
+  }
+}
