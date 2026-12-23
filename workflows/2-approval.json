@@ -1,0 +1,522 @@
+{
+  "id": "inquiryApproval01",
+  "name": "2. Human approval",
+  "active": false,
+  "nodes": [
+    {
+      "id": "open-draft",
+      "name": "Open draft",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "approval",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "inquiry-approval-get",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "inquiryApproval",
+          "name": "Approval page login"
+        }
+      }
+    },
+    {
+      "id": "read-link",
+      "name": "Read link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/. Edit there and run: npm run build\n\nconst business = {\n  \"name\": \"Taller Norte\",\n  \"products\": [\"placard\", \"vestidor\", \"cocina\", \"bajo mesada\", \"biblioteca\", \"rack\", \"escritorio\", \"mesa\", \"otro\"],\n  \"served_zones\": [\"CABA\", \"GBA Norte\", \"GBA Oeste\", \"GBA Sur\"],\n  \"min_cm\": 20,\n  \"max_cm\": 700,\n  \"max_questions\": 2,\n  \"followup_after_hours\": 48,\n  \"max_followups\": 2\n};\n\nconst loaded = {};\n\nloaded['./approval.js'] = ((module, require) => {\n// The page where a person reads, edits and approves a draft.\n\nconst escapeHtml = (value) =>\n  String(value ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nfunction readDecision(body) {\n  const input = body && typeof body === 'object' ? body : {};\n  const draft_id = String(input.draft_id || '');\n  const decision = String(input.decision || '');\n  const text = String(input.text || '').trim().slice(0, 4000);\n  const ok = UUID.test(draft_id) && ['approve', 'reject'].includes(decision) && (decision === 'reject' || text.length > 0);\n  return { ok, draft_id: ok ? draft_id : null, decision, text };\n}\n\nconst readDraftId = (query) => (UUID.test(String(query?.draft || '')) ? String(query.draft) : null);\n\nconst layout = (title, content) => `<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\"><title>${escapeHtml(title)}</title>\n<style>\nbody{font:16px/1.5 system-ui,sans-serif;color:#14171f;background:#fafaf7;margin:0}\nmain{max-width:620px;margin:0 auto;padding:32px 16px}\nh1{font-size:1.5rem;margin:0 0 16px}\nh2{font-size:1rem;margin:24px 0 8px}\n.message{background:#fff;border:1px solid #e4e4de;border-radius:8px;padding:12px 16px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}\ntextarea{box-sizing:border-box;width:100%;min-height:220px;font:inherit;padding:12px 16px;border:1px solid #4a5160;border-radius:8px}\n.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}\nbutton{font:inherit;font-weight:600;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid #14171f;background:none;color:#14171f;cursor:pointer}\nbutton.primary{background:#0f6b5c;border-color:#0f6b5c;color:#fff}\n</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`;\n\nfunction draftPage(draft) {\n  if (!draft || !draft.draft_id) return notice('Ese borrador no existe');\n  if (draft.status !== 'pending') return notice('Ese borrador ya fue resuelto');\n  const messages = (draft.conversation || []).map((m) => `<div class=\"message\">${escapeHtml(m)}</div>`).join('');\n  return layout(\n    `Respuesta para ${draft.name || draft.contact}`,\n    `<h2>Lo que escribió</h2>${messages}\n<form method=\"post\" action=\"approval\">\n<input type=\"hidden\" name=\"draft_id\" value=\"${escapeHtml(draft.draft_id)}\">\n<h2><label for=\"text\">Tu respuesta</label></h2>\n<textarea id=\"text\" name=\"text\" required maxlength=\"4000\">${escapeHtml(draft.body)}</textarea>\n<div class=\"actions\"><button class=\"primary\" name=\"decision\" value=\"approve\">Aprobar y enviar</button>\n<button name=\"decision\" value=\"reject\">Descartar</button></div></form>`,\n  );\n}\n\nconst notice = (title, text = '') => layout(title, text ? `<p>${escapeHtml(text)}</p>` : '');\n\nmodule.exports = { draftPage, notice, readDecision, readDraftId, escapeHtml };\nreturn module.exports;\n})({ exports: {} }, (name) => loaded[name]);\n\nconst { readDraftId } = loaded['./approval.js'];\nreturn [{ json: { draft_id: readDraftId($input.first().json.query) } }];"
+      }
+    },
+    {
+      "id": "load-draft",
+      "name": "Load draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from get_draft($1::uuid)",
+        "options": {
+          "queryReplacement": "={{ [$json.draft_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "inquiryDb",
+          "name": "Inquiries database"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "draft-page",
+      "name": "Draft page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/. Edit there and run: npm run build\n\nconst business = {\n  \"name\": \"Taller Norte\",\n  \"products\": [\"placard\", \"vestidor\", \"cocina\", \"bajo mesada\", \"biblioteca\", \"rack\", \"escritorio\", \"mesa\", \"otro\"],\n  \"served_zones\": [\"CABA\", \"GBA Norte\", \"GBA Oeste\", \"GBA Sur\"],\n  \"min_cm\": 20,\n  \"max_cm\": 700,\n  \"max_questions\": 2,\n  \"followup_after_hours\": 48,\n  \"max_followups\": 2\n};\n\nconst loaded = {};\n\nloaded['./approval.js'] = ((module, require) => {\n// The page where a person reads, edits and approves a draft.\n\nconst escapeHtml = (value) =>\n  String(value ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nfunction readDecision(body) {\n  const input = body && typeof body === 'object' ? body : {};\n  const draft_id = String(input.draft_id || '');\n  const decision = String(input.decision || '');\n  const text = String(input.text || '').trim().slice(0, 4000);\n  const ok = UUID.test(draft_id) && ['approve', 'reject'].includes(decision) && (decision === 'reject' || text.length > 0);\n  return { ok, draft_id: ok ? draft_id : null, decision, text };\n}\n\nconst readDraftId = (query) => (UUID.test(String(query?.draft || '')) ? String(query.draft) : null);\n\nconst layout = (title, content) => `<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\"><title>${escapeHtml(title)}</title>\n<style>\nbody{font:16px/1.5 system-ui,sans-serif;color:#14171f;background:#fafaf7;margin:0}\nmain{max-width:620px;margin:0 auto;padding:32px 16px}\nh1{font-size:1.5rem;margin:0 0 16px}\nh2{font-size:1rem;margin:24px 0 8px}\n.message{background:#fff;border:1px solid #e4e4de;border-radius:8px;padding:12px 16px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}\ntextarea{box-sizing:border-box;width:100%;min-height:220px;font:inherit;padding:12px 16px;border:1px solid #4a5160;border-radius:8px}\n.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}\nbutton{font:inherit;font-weight:600;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid #14171f;background:none;color:#14171f;cursor:pointer}\nbutton.primary{background:#0f6b5c;border-color:#0f6b5c;color:#fff}\n</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`;\n\nfunction draftPage(draft) {\n  if (!draft || !draft.draft_id) return notice('Ese borrador no existe');\n  if (draft.status !== 'pending') return notice('Ese borrador ya fue resuelto');\n  const messages = (draft.conversation || []).map((m) => `<div class=\"message\">${escapeHtml(m)}</div>`).join('');\n  return layout(\n    `Respuesta para ${draft.name || draft.contact}`,\n    `<h2>Lo que escribió</h2>${messages}\n<form method=\"post\" action=\"approval\">\n<input type=\"hidden\" name=\"draft_id\" value=\"${escapeHtml(draft.draft_id)}\">\n<h2><label for=\"text\">Tu respuesta</label></h2>\n<textarea id=\"text\" name=\"text\" required maxlength=\"4000\">${escapeHtml(draft.body)}</textarea>\n<div class=\"actions\"><button class=\"primary\" name=\"decision\" value=\"approve\">Aprobar y enviar</button>\n<button name=\"decision\" value=\"reject\">Descartar</button></div></form>`,\n  );\n}\n\nconst notice = (title, text = '') => layout(title, text ? `<p>${escapeHtml(text)}</p>` : '');\n\nmodule.exports = { draftPage, notice, readDecision, readDraftId, escapeHtml };\nreturn module.exports;\n})({ exports: {} }, (name) => loaded[name]);\n\nconst { draftPage } = loaded['./approval.js'];\nreturn [{ json: { html: draftPage($input.first().json) } }];"
+      }
+    },
+    {
+      "id": "show-page",
+      "name": "Show page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "decision-in",
+      "name": "Decision in",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        360
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "approval",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "inquiry-approval-post",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "inquiryApproval",
+          "name": "Approval page login"
+        }
+      }
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        360
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "outbound_url",
+              "name": "outbound_url",
+              "value": "https://example.com/send",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "read-decision",
+      "name": "Read decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        360
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/. Edit there and run: npm run build\n\nconst business = {\n  \"name\": \"Taller Norte\",\n  \"products\": [\"placard\", \"vestidor\", \"cocina\", \"bajo mesada\", \"biblioteca\", \"rack\", \"escritorio\", \"mesa\", \"otro\"],\n  \"served_zones\": [\"CABA\", \"GBA Norte\", \"GBA Oeste\", \"GBA Sur\"],\n  \"min_cm\": 20,\n  \"max_cm\": 700,\n  \"max_questions\": 2,\n  \"followup_after_hours\": 48,\n  \"max_followups\": 2\n};\n\nconst loaded = {};\n\nloaded['./approval.js'] = ((module, require) => {\n// The page where a person reads, edits and approves a draft.\n\nconst escapeHtml = (value) =>\n  String(value ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nfunction readDecision(body) {\n  const input = body && typeof body === 'object' ? body : {};\n  const draft_id = String(input.draft_id || '');\n  const decision = String(input.decision || '');\n  const text = String(input.text || '').trim().slice(0, 4000);\n  const ok = UUID.test(draft_id) && ['approve', 'reject'].includes(decision) && (decision === 'reject' || text.length > 0);\n  return { ok, draft_id: ok ? draft_id : null, decision, text };\n}\n\nconst readDraftId = (query) => (UUID.test(String(query?.draft || '')) ? String(query.draft) : null);\n\nconst layout = (title, content) => `<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\"><title>${escapeHtml(title)}</title>\n<style>\nbody{font:16px/1.5 system-ui,sans-serif;color:#14171f;background:#fafaf7;margin:0}\nmain{max-width:620px;margin:0 auto;padding:32px 16px}\nh1{font-size:1.5rem;margin:0 0 16px}\nh2{font-size:1rem;margin:24px 0 8px}\n.message{background:#fff;border:1px solid #e4e4de;border-radius:8px;padding:12px 16px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}\ntextarea{box-sizing:border-box;width:100%;min-height:220px;font:inherit;padding:12px 16px;border:1px solid #4a5160;border-radius:8px}\n.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}\nbutton{font:inherit;font-weight:600;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid #14171f;background:none;color:#14171f;cursor:pointer}\nbutton.primary{background:#0f6b5c;border-color:#0f6b5c;color:#fff}\n</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`;\n\nfunction draftPage(draft) {\n  if (!draft || !draft.draft_id) return notice('Ese borrador no existe');\n  if (draft.status !== 'pending') return notice('Ese borrador ya fue resuelto');\n  const messages = (draft.conversation || []).map((m) => `<div class=\"message\">${escapeHtml(m)}</div>`).join('');\n  return layout(\n    `Respuesta para ${draft.name || draft.contact}`,\n    `<h2>Lo que escribió</h2>${messages}\n<form method=\"post\" action=\"approval\">\n<input type=\"hidden\" name=\"draft_id\" value=\"${escapeHtml(draft.draft_id)}\">\n<h2><label for=\"text\">Tu respuesta</label></h2>\n<textarea id=\"text\" name=\"text\" required maxlength=\"4000\">${escapeHtml(draft.body)}</textarea>\n<div class=\"actions\"><button class=\"primary\" name=\"decision\" value=\"approve\">Aprobar y enviar</button>\n<button name=\"decision\" value=\"reject\">Descartar</button></div></form>`,\n  );\n}\n\nconst notice = (title, text = '') => layout(title, text ? `<p>${escapeHtml(text)}</p>` : '');\n\nmodule.exports = { draftPage, notice, readDecision, readDraftId, escapeHtml };\nreturn module.exports;\n})({ exports: {} }, (name) => loaded[name]);\n\nconst { readDecision } = loaded['./approval.js'];\nreturn [{ json: readDecision($('Decision in').first().json.body) }];"
+      }
+    },
+    {
+      "id": "valid-decision-",
+      "name": "Valid decision?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "decide-draft",
+      "name": "Decide draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        360
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from decide_draft($1::jsonb)",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "inquiryDb",
+          "name": "Inquiries database"
+        }
+      }
+    },
+    {
+      "id": "send-it-",
+      "name": "Send it?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.outcome === 'send' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "send-to-customer",
+      "name": "Send to customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.outbound_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $json.draft_id, channel: $json.channel, to: $json.contact, text: $json.body }) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "inquiryOutbound",
+          "name": "Channel gateway token"
+        }
+      }
+    },
+    {
+      "id": "record-delivery",
+      "name": "Record delivery",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        360
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from record_delivery($1::jsonb)",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ draft_id: $('Decide draft').first().json.draft_id, ok: $json.statusCode >= 200 && $json.statusCode < 300 })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "inquiryDb",
+          "name": "Inquiries database"
+        }
+      }
+    },
+    {
+      "id": "result-page",
+      "name": "Result page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        460
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/. Edit there and run: npm run build\n\nconst business = {\n  \"name\": \"Taller Norte\",\n  \"products\": [\"placard\", \"vestidor\", \"cocina\", \"bajo mesada\", \"biblioteca\", \"rack\", \"escritorio\", \"mesa\", \"otro\"],\n  \"served_zones\": [\"CABA\", \"GBA Norte\", \"GBA Oeste\", \"GBA Sur\"],\n  \"min_cm\": 20,\n  \"max_cm\": 700,\n  \"max_questions\": 2,\n  \"followup_after_hours\": 48,\n  \"max_followups\": 2\n};\n\nconst loaded = {};\n\nloaded['./approval.js'] = ((module, require) => {\n// The page where a person reads, edits and approves a draft.\n\nconst escapeHtml = (value) =>\n  String(value ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nfunction readDecision(body) {\n  const input = body && typeof body === 'object' ? body : {};\n  const draft_id = String(input.draft_id || '');\n  const decision = String(input.decision || '');\n  const text = String(input.text || '').trim().slice(0, 4000);\n  const ok = UUID.test(draft_id) && ['approve', 'reject'].includes(decision) && (decision === 'reject' || text.length > 0);\n  return { ok, draft_id: ok ? draft_id : null, decision, text };\n}\n\nconst readDraftId = (query) => (UUID.test(String(query?.draft || '')) ? String(query.draft) : null);\n\nconst layout = (title, content) => `<!doctype html>\n<html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\"><title>${escapeHtml(title)}</title>\n<style>\nbody{font:16px/1.5 system-ui,sans-serif;color:#14171f;background:#fafaf7;margin:0}\nmain{max-width:620px;margin:0 auto;padding:32px 16px}\nh1{font-size:1.5rem;margin:0 0 16px}\nh2{font-size:1rem;margin:24px 0 8px}\n.message{background:#fff;border:1px solid #e4e4de;border-radius:8px;padding:12px 16px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}\ntextarea{box-sizing:border-box;width:100%;min-height:220px;font:inherit;padding:12px 16px;border:1px solid #4a5160;border-radius:8px}\n.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}\nbutton{font:inherit;font-weight:600;min-height:48px;padding:0 20px;border-radius:8px;border:1px solid #14171f;background:none;color:#14171f;cursor:pointer}\nbutton.primary{background:#0f6b5c;border-color:#0f6b5c;color:#fff}\n</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`;\n\nfunction draftPage(draft) {\n  if (!draft || !draft.draft_id) return notice('Ese borrador no existe');\n  if (draft.status !== 'pending') return notice('Ese borrador ya fue resuelto');\n  const messages = (draft.conversation || []).map((m) => `<div class=\"message\">${escapeHtml(m)}</div>`).join('');\n  return layout(\n    `Respuesta para ${draft.name || draft.contact}`,\n    `<h2>Lo que escribió</h2>${messages}\n<form method=\"post\" action=\"approval\">\n<input type=\"hidden\" name=\"draft_id\" value=\"${escapeHtml(draft.draft_id)}\">\n<h2><label for=\"text\">Tu respuesta</label></h2>\n<textarea id=\"text\" name=\"text\" required maxlength=\"4000\">${escapeHtml(draft.body)}</textarea>\n<div class=\"actions\"><button class=\"primary\" name=\"decision\" value=\"approve\">Aprobar y enviar</button>\n<button name=\"decision\" value=\"reject\">Descartar</button></div></form>`,\n  );\n}\n\nconst notice = (title, text = '') => layout(title, text ? `<p>${escapeHtml(text)}</p>` : '');\n\nmodule.exports = { draftPage, notice, readDecision, readDraftId, escapeHtml };\nreturn module.exports;\n})({ exports: {} }, (name) => loaded[name]);\n\nconst { notice } = loaded['./approval.js'];\nconst item = $input.first().json;\nconst html = item.delivered === true ? notice('Mensaje enviado')\n  : item.delivered === false ? notice('No pudimos enviarlo', 'La consulta quedó para que la siga una persona. Revisá si el mensaje llegó antes de escribir de nuevo.')\n  : item.outcome === 'rejected' ? notice('Borrador descartado', 'La consulta quedó para que la siga una persona.')\n  : item.outcome === 'already_decided' ? notice('Ese borrador ya fue resuelto')\n  : notice('No se pudo leer la decisión', 'Volvé a abrir el link y probá de nuevo.');\nreturn [{ json: { html } }];"
+      }
+    },
+    {
+      "id": "show-result",
+      "name": "Show result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1980,
+        460
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Open draft": {
+      "main": [
+        [
+          {
+            "node": "Read link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read link": {
+      "main": [
+        [
+          {
+            "node": "Load draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load draft": {
+      "main": [
+        [
+          {
+            "node": "Draft page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft page": {
+      "main": [
+        [
+          {
+            "node": "Show page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision in": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read decision": {
+      "main": [
+        [
+          {
+            "node": "Valid decision?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid decision?": {
+      "main": [
+        [
+          {
+            "node": "Decide draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide draft": {
+      "main": [
+        [
+          {
+            "node": "Send it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send it?": {
+      "main": [
+        [
+          {
+            "node": "Send to customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to customer": {
+      "main": [
+        [
+          {
+            "node": "Record delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record delivery": {
+      "main": [
+        [
+          {
+            "node": "Result page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result page": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Argentina/Buenos_Aires"
+  }
+}
